@@ -765,7 +765,7 @@ class _ModulePageState extends State<ModulePage> {
     final files = <String, PlatformFile>{};
     for (final field in widget.fields) {
       if (field.type != ModuleFieldType.file) {
-        final raw = item?[field.key] ?? (field.key == 'dueDate' ? item?['dueDateText'] : null);
+        final raw = item?[field.key] ?? (field.key == 'dueDate' ? (item?['dueDateText']) : null);
         controllers[field.key] = TextEditingController(text: field.type == ModuleFieldType.date ? recordDateLabel(raw, fallback: '') : raw?.toString() ?? '');
       }
     }
