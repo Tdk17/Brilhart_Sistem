@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:get_it/get_it.dart';
 
 import '../../core/services/api_client.dart';
+import '../shared/module_format.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/brilhart_logo.dart';
 
@@ -299,7 +300,11 @@ class _QuoteRequestPageState extends State<QuoteRequestPage> {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
-      validator: (value) => value == null || value.trim().isEmpty ? 'Campo obrigatório.' : null,
+      validator: (value) {
+        if (value == null || value.trim().isEmpty) return 'Campo obrigatório.';
+        if (keyboardType == TextInputType.phone && !validBrazilianPhone(value)) return 'Informe um telefone válido com DDD.';
+        return null;
+      },
       decoration: InputDecoration(labelText: label, prefixIcon: Icon(icon)),
     );
   }

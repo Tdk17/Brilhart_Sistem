@@ -59,7 +59,11 @@ class _BillingPageState extends State<BillingPage> {
       lastDate: DateTime.now().add(const Duration(days: 365)),
       initialDate: isFrom ? (from ?? DateTime.now()) : (to ?? DateTime.now()),
     );
-    if (selected == null) return;
+    if (selected == null || !mounted) return;
+    if ((isFrom && to != null && selected.isAfter(to!)) || (!isFrom && from != null && selected.isBefore(from!))) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A data inicial deve ser anterior ou igual à final.')));
+      return;
+    }
     setState(() => isFrom ? from = selected : to = selected);
     _load();
   }

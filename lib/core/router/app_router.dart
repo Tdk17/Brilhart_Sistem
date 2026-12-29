@@ -113,7 +113,7 @@ final appRouter = GoRouter(
             originBadge: true,
             fields: [
               ModuleField(
-                  key: 'clientId', label: 'Cliente (ID)', required: true),
+                  key: 'clientId', label: 'Cliente', required: true),
               ModuleField(key: 'status', label: 'Status', required: true),
               ModuleField(key: 'baseColor', label: 'Cor base'),
               ModuleField(
@@ -138,10 +138,10 @@ final appRouter = GoRouter(
                   key: 'dueDate',
                   label: 'Prazo de entrega',
                   type: ModuleFieldType.date),
-              ModuleField(key: 'measurements', label: 'Metragem'),
+              ModuleField(key: 'measurements', label: 'Metragem (m², opcional)'),
               ModuleField(
                   key: 'additionalMeasurements',
-                  label: 'Metragem adicional'),
+                  label: 'Metragem adicional (m², opcional)'),
               ModuleField(key: 'origin', label: 'Origem'),
             ],
             actions: [
@@ -174,7 +174,7 @@ final appRouter = GoRouter(
             icon: 'producao',
             fields: [
               ModuleField(
-                  key: 'clientId', label: 'Cliente (ID)', required: true),
+                  key: 'clientId', label: 'Cliente', required: true),
               ModuleField(
                   key: 'description',
                   label: 'Descrição',
@@ -184,7 +184,7 @@ final appRouter = GoRouter(
                   key: 'serviceType',
                   label: 'Tipo de serviço',
                   required: true),
-              ModuleField(key: 'measurements', label: 'Metragem'),
+              ModuleField(key: 'measurements', label: 'Metragem (m², opcional)'),
               ModuleField(
                   key: 'value',
                   label: 'Valor',
@@ -197,6 +197,12 @@ final appRouter = GoRouter(
               ModuleField(key: 'status', label: 'Status', required: true),
             ],
             actions: [
+              ModuleAction.cloud(
+                label: 'Gerar ordem de serviço (PDF)',
+                function: 'v1-services-pdf',
+                icon: Icons.picture_as_pdf_outlined,
+                openReturnedUrl: true,
+              ),
               ModuleAction.cloud(
                 label: 'Marcar como concluído',
                 function: 'v1-services-complete',
@@ -235,10 +241,11 @@ final appRouter = GoRouter(
             icon: 'contratos',
             fields: [
               ModuleField(
-                  key: 'clientId', label: 'Cliente (ID)', required: true),
-              ModuleField(key: 'serviceId', label: 'Serviço (ID)'),
-              ModuleField(key: 'quoteId', label: 'Orçamento (ID)'),
+                  key: 'clientId', label: 'Cliente', required: true),
+              ModuleField(key: 'serviceId', label: 'Serviço'),
+              ModuleField(key: 'quoteId', label: 'Orçamento'),
               ModuleField(key: 'status', label: 'Status', required: true),
+              ModuleField(key: 'content', label: 'Cláusulas e condições acordadas', type: ModuleFieldType.multiline),
               ModuleField(
                   key: 'signedFile',
                   label: 'Contrato assinado',
@@ -267,8 +274,8 @@ final appRouter = GoRouter(
             icon: 'documentos',
             fields: [
               ModuleField(
-                  key: 'clientId', label: 'Cliente (ID)', required: true),
-              ModuleField(key: 'serviceId', label: 'Serviço (ID)'),
+                  key: 'clientId', label: 'Cliente', required: true),
+              ModuleField(key: 'serviceId', label: 'Serviço'),
               ModuleField(
                   key: 'type', label: 'Tipo de documento', required: true),
               ModuleField(key: 'number', label: 'Número'),
