@@ -4,11 +4,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import '../../core/services/api_client.dart';
 import '../../core/services/external_links.dart';
 import '../../core/theme/app_theme.dart';
+import 'module_format.dart';
 
 enum ModuleFieldType { text, multiline, phone, number, money, date, file }
 
@@ -104,6 +104,16 @@ class _ModulePageState extends State<ModulePage> {
   List<dynamic> items = const [];
   bool loading = true;
   Object? error;
+  int _loadVersion = 0;
+  final Set<String> _runningActions = {};
+
+  List<String> get _statuses => switch (widget.icon) {
+    'solicitacoes' => const ['Novo', 'Em atendimento', 'Aguardando cliente', 'Convertido em orçamento', 'Não convertido/Encerrado'],
+    'orcamentos' => const ['Rascunho', 'Aguardando', 'Aprovado', 'Rejeitado', 'Cancelado'],
+    'producao' => const ['Aguardando', 'Em Produção', 'Concluído', 'Cancelado'],
+    'contratos' => const ['Rascunho', 'Enviado', 'Aceito/Assinado', 'Cancelado'],
+    _ => const [],
+  };
 
   @override
   void initState() {
@@ -118,6 +128,8 @@ class _ModulePageState extends State<ModulePage> {
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
+    final loadVersion = ++_loadVersion;
     setState(() {
       loading = true;
       error = null;
@@ -128,11 +140,11 @@ class _ModulePageState extends State<ModulePage> {
         if (_status.isNotEmpty) 'status': _status,
       });
       final raw = result['items'] ?? result['data'] ?? result['results'] ?? const [];
-      if (mounted) setState(() => items = raw is List ? raw : [raw]);
+      if (mounted && loadVersion == _loadVersion) setState(() => items = raw is List ? raw : [raw]);
     } catch (e) {
-      if (mounted) setState(() => error = e);
+      if (mounted && loadVersion == _loadVersion) setState(() => error = e);
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted && loadVersion == _loadVersion) setState(() => loading = false);
     }
   }
 
@@ -218,8 +230,8 @@ class _ModulePageState extends State<ModulePage> {
             rows: items.map((raw) {
               final item = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
               final title = '${item['name'] ?? item['clientName'] ?? item['number'] ?? item['serviceType'] ?? 'Registro'}';
-              final description = '${item['description'] ?? item['phone'] ?? item['cityAddress'] ?? ''}';
-              final status = '${item['status'] ?? '—'}';
+              final description = '${item['description'] ?? item['type'] ?? item['phone'] ?? item['cityAddress'] ?? ''}';
+              final status = moduleStatus(item['status']).isEmpty ? '—' : moduleStatus(item['status']);
               return DataRow(cells: [
                 DataCell(SizedBox(width: 250, child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -231,8 +243,8 @@ class _ModulePageState extends State<ModulePage> {
                   ],
                 )), onTap: () => _showDetails(item)),
                 DataCell(_softBadge(Icons.circle, status, _statusColor(status))),
-                DataCell(Text(item['value'] is num ? NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$').format(item['value']) : '—')),
-                DataCell(Text('${item['dueDate'] ?? item['date'] ?? '—'}')),
+                DataCell(Text(moduleMoneyLabel(item['value']))),
+                DataCell(Text(moduleDateLabel(item['dueDate'] ?? item['date'] ?? item['dueDateText']))),
                 DataCell(TextButton.icon(onPressed: () => _showDetails(item), icon: const Icon(Icons.arrow_forward, size: 16), label: const Text('Abrir'))),
               ]);
             }).toList(),
@@ -364,9 +376,10 @@ class _ModulePageState extends State<ModulePage> {
           final search = TextField(
             controller: _search,
             onSubmitted: (_) => _load(),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               hintText: 'Buscar por nome, telefone, número ou descrição',
-              prefixIcon: Icon(Icons.search),
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: IconButton(tooltip: 'Buscar', onPressed: _load, icon: const Icon(Icons.arrow_forward)),
             ),
           );
           final status = DropdownButtonFormField<String>(
@@ -375,15 +388,9 @@ class _ModulePageState extends State<ModulePage> {
               labelText: 'Status',
               prefixIcon: Icon(Icons.filter_alt_outlined),
             ),
-            items: const [
-              DropdownMenuItem(value: '', child: Text('Todos os status')),
-              DropdownMenuItem(value: 'Novo', child: Text('Novo')),
-              DropdownMenuItem(value: 'Em atendimento', child: Text('Em atendimento')),
-              DropdownMenuItem(value: 'Aguardando cliente', child: Text('Aguardando cliente')),
-              DropdownMenuItem(value: 'Aguardando', child: Text('Aguardando')),
-              DropdownMenuItem(value: 'Em Produção', child: Text('Em Produção')),
-              DropdownMenuItem(value: 'Concluído', child: Text('Concluído')),
-              DropdownMenuItem(value: 'Cancelado', child: Text('Cancelado')),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('Todos os status')),
+              for (final status in _statuses) DropdownMenuItem(value: status, child: Text(status)),
             ],
             onChanged: (value) {
               setState(() => _status = value ?? '');
@@ -404,8 +411,7 @@ class _ModulePageState extends State<ModulePage> {
               children: [
                 search,
                 const SizedBox(height: 10),
-                status,
-                const SizedBox(height: 10),
+                if (_statuses.isNotEmpty) ...[status, const SizedBox(height: 10)],
                 SizedBox(width: double.infinity, child: refresh),
               ],
             );
@@ -413,8 +419,7 @@ class _ModulePageState extends State<ModulePage> {
           return Row(children: [
             Expanded(flex: 3, child: search),
             const SizedBox(width: 10),
-            Expanded(flex: 2, child: status),
-            const SizedBox(width: 10),
+            if (_statuses.isNotEmpty) ...[Expanded(flex: 2, child: status), const SizedBox(width: 10)],
             refresh,
           ]);
         },
@@ -459,8 +464,8 @@ class _ModulePageState extends State<ModulePage> {
             const SizedBox(height: 16),
             const Text('Nenhum registro encontrado', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
             const SizedBox(height: 6),
-            const Text(
-              'Altere os filtros ou adicione um novo registro para começar.',
+            Text(
+              widget.allowCreate ? 'Altere os filtros ou adicione um novo registro para começar.' : 'As solicitações recebidas pelo formulário público aparecem aqui.',
               textAlign: TextAlign.center,
               style: TextStyle(color: AppColors.textMuted),
             ),
@@ -488,7 +493,7 @@ class _ModulePageState extends State<ModulePage> {
 
   Widget _recordCard(Map<String, dynamic> item) {
     final title = item['name'] ?? item['clientName'] ?? item['number'] ?? item['title'] ?? item['serviceType'] ?? 'Registro';
-    final status = item['status']?.toString();
+    final status = moduleStatus(item['status']);
     final origin = item['origin']?.toString();
     final subtitle = item['phone'] ?? item['description'] ?? item['cityAddress'] ?? item['value'] ?? '';
     final value = item['value'];
@@ -529,12 +534,12 @@ class _ModulePageState extends State<ModulePage> {
                     children: [
                       if (widget.originBadge && origin != null && origin.isNotEmpty)
                         _softBadge(Icons.source_outlined, 'Origem: $origin', AppColors.textSecondary),
-                      if (status != null && status.isNotEmpty)
+                      if (status.isNotEmpty)
                         _softBadge(Icons.circle, status, _statusColor(status)),
                       if (value != null && '$value'.isNotEmpty)
-                        _softBadge(Icons.payments_outlined, 'R\$ $value', AppColors.primarySoft),
+                        _softBadge(Icons.payments_outlined, moduleMoneyLabel(value), AppColors.primarySoft),
                       if (dueDate != null && '$dueDate'.isNotEmpty)
-                        _softBadge(Icons.event_outlined, '$dueDate', AppColors.textSecondary),
+                        _softBadge(Icons.event_outlined, moduleDateLabel(dueDate), AppColors.textSecondary),
                     ],
                   ),
                 ],
@@ -592,7 +597,69 @@ class _ModulePageState extends State<ModulePage> {
     return AppColors.textSecondary;
   }
 
+  static const _visibleFields = [
+    'name', 'clientName', 'phone', 'clientPhone', 'cityAddress', 'status',
+    'type', 'number', 'baseColor', 'serviceType', 'description', 'measurements',
+    'additionalMeasurements', 'value', 'paymentMethod', 'dueDate', 'date',
+    'origin', 'content', 'note', 'createdAt', 'updatedAt', 'completedAt',
+  ];
+
+  String _displayValue(String key, Object? value) {
+    if (['dueDate', 'date', 'createdAt', 'updatedAt', 'completedAt'].contains(key)) {
+      return moduleDateLabel(value);
+    }
+    if (key == 'value') return moduleMoneyLabel(value);
+    if (key == 'status') return moduleStatus(value);
+    return value?.toString() ?? '';
+  }
+
+  bool _actionAllowed(ModuleAction action, Map<String, dynamic> item) {
+    if (action.type == ModuleActionType.whatsapp) {
+      return validBrazilianPhone('${item['phone'] ?? item['whatsapp'] ?? item['clientPhone'] ?? ''}');
+    }
+    final status = moduleStatus(item['status']);
+    if (action.function == 'v1-quotes-convert-service') {
+      return status == 'Aprovado' && '${item['serviceId'] ?? ''}'.isEmpty;
+    }
+    if (action.function == 'v1-services-complete') {
+      return status != 'Concluído' && status != 'Cancelado';
+    }
+    return true;
+  }
+
+  Widget _history(Future<Map<String, dynamic>> future) {
+    const sections = {'quoteRequests':'Solicitações', 'quotes':'Orçamentos', 'services':'Serviços', 'contracts':'Contratos', 'documents':'Documentos'};
+    return FutureBuilder<Map<String, dynamic>>(
+      future: future,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Text('Não foi possível carregar o histórico: ${snapshot.error}');
+        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+        final data = snapshot.data!;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Histórico do cliente', style: TextStyle(fontWeight: FontWeight.w800)),
+            for (final section in sections.entries) ...[
+              const SizedBox(height: 10),
+              Text(section.value, style: const TextStyle(fontWeight: FontWeight.w700)),
+              if (data[section.key] is List && (data[section.key] as List).isNotEmpty) ...[
+                for (final raw in data[section.key] as List)
+                  if (raw is Map)
+                    ListTile(
+                      dense: true, contentPadding: EdgeInsets.zero,
+                      title: Text('${raw['description'] ?? raw['type'] ?? raw['serviceType'] ?? section.value}'),
+                      subtitle: Text([moduleStatus(raw['status']), moduleDateLabel(raw['dueDate'] ?? raw['date'] ?? raw['createdAt']), if(raw['value'] != null) moduleMoneyLabel(raw['value'])].where((v) => v.isNotEmpty).join(' • ')),
+                    ),
+              ] else const Padding(padding: EdgeInsets.symmetric(vertical: 4), child: Text('Nenhum registro', style: TextStyle(color: AppColors.textMuted))),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
   Future<void> _showDetails(Map<String, dynamic> item) async {
+    final history = widget.icon == 'clientes' ? GetIt.I<ApiClient>().cloud('v1-clients-detail', {'id': _idOf(item)}) : null;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -629,22 +696,21 @@ class _ModulePageState extends State<ModulePage> {
                   child: Wrap(
                     spacing: 20,
                     runSpacing: 16,
-                    children: item.entries
-                        .where((entry) => !entry.key.startsWith('_') && !entry.key.toLowerCase().contains('base64'))
-                        .map((entry) => SizedBox(
-                              width: 210,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(_fieldLabel(entry.key), style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w700)),
-                                  const SizedBox(height: 4),
-                                  SelectableText('${entry.value}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                                ],
-                              ),
-                            ))
-                        .toList(),
+                    children: [
+                      for (final key in _visibleFields)
+                        if (item[key] != null && _displayValue(key, item[key]).trim().isNotEmpty)
+                          SizedBox(
+                            width: 210,
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(_fieldLabel(key), style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w700)),
+                              const SizedBox(height: 4),
+                              SelectableText(_displayValue(key, item[key]), style: const TextStyle(fontWeight: FontWeight.w600)),
+                            ]),
+                          ),
+                    ],
                   ),
                 ),
+                if (history != null) ...[const SizedBox(height: 18), _history(history)],
                 if (widget.actions.isNotEmpty) ...[
                   const SizedBox(height: 18),
                   const Text('Ações rápidas', style: TextStyle(fontWeight: FontWeight.w800)),
@@ -655,7 +721,10 @@ class _ModulePageState extends State<ModulePage> {
                     children: [
                       for (final action in widget.actions)
                         OutlinedButton.icon(
-                          onPressed: () => _runAction(action, item),
+                          onPressed: !_actionAllowed(action, item) ? null : () {
+                            if (action.type != ModuleActionType.whatsapp) Navigator.pop(dialogContext);
+                            _runAction(action, item);
+                          },
                           icon: Icon(action.icon),
                           label: Text(action.label),
                         ),
@@ -667,7 +736,7 @@ class _ModulePageState extends State<ModulePage> {
           ),
         ),
         actions: [
-          if (widget.updateFunction != null && widget.fields.isNotEmpty)
+          if (widget.updateFunction != null && widget.fields.isNotEmpty && item['generated'] != true)
             TextButton.icon(
               onPressed: () {
                 Navigator.pop(dialogContext);
@@ -714,6 +783,8 @@ class _ModulePageState extends State<ModulePage> {
       'type': 'Tipo',
       'date': 'Data',
       'note': 'Observação',
+      'content': 'Cláusulas e condições',
+      'completedAt': 'Concluído em',
       'createdAt': 'Criado em',
       'updatedAt': 'Atualizado em',
     };
@@ -722,14 +793,13 @@ class _ModulePageState extends State<ModulePage> {
 
   Future<void> _runAction(ModuleAction action, Map<String, dynamic> item) async {
     if (action.type == ModuleActionType.navigate) {
-      if (Navigator.of(context).canPop()) Navigator.of(context).pop();
       context.go(Uri(path: action.function, queryParameters: {'serviceId': _idOf(item)}).toString());
       return;
     }
     if (action.type == ModuleActionType.whatsapp) {
       final phone = '${item['phone'] ?? item['whatsapp'] ?? item['clientPhone'] ?? ''}';
-      if (phone.trim().isEmpty) {
-        _snack('Registro sem WhatsApp.');
+      if (!validBrazilianPhone(phone)) {
+        _snack('Registro sem telefone válido.');
         return;
       }
       final opened = await ExternalLinks.openWhatsApp(phone);
@@ -753,6 +823,8 @@ class _ModulePageState extends State<ModulePage> {
       if (!confirmed) return;
     }
 
+    final actionKey = '${action.function}:${_idOf(item)}';
+    if (!_runningActions.add(actionKey)) return;
     try {
       final result = await GetIt.I<ApiClient>().cloud(action.function!, {
         'id': _idOf(item),
@@ -772,6 +844,8 @@ class _ModulePageState extends State<ModulePage> {
       await _load();
     } catch (e) {
       _snack('Erro: $e');
+    } finally {
+      _runningActions.remove(actionKey);
     }
   }
 
@@ -779,13 +853,39 @@ class _ModulePageState extends State<ModulePage> {
     final editing = item != null;
     final controllers = <String, TextEditingController>{};
     final files = <String, PlatformFile>{};
+    final original = <String, String>{};
+    const references = {'clientId':'v1-clients-list', 'serviceId':'v1-services-list', 'quoteId':'v1-quotes-list'};
+    final options = <String, List<Map<String, dynamic>>>{};
+    try {
+      await Future.wait(references.entries.where((entry) => widget.fields.any((f) => f.key == entry.key)).map((entry) async {
+        final result = await GetIt.I<ApiClient>().cloud(entry.value);
+        final records = result['items'];
+        options[entry.key] = records is List ? records.whereType<Map>().map((r) => Map<String,dynamic>.from(r)).toList() : [];
+      }));
+    } catch (e) {
+      _snack('Não foi possível carregar os vínculos: $e');
+      return;
+    }
+    if (!mounted) return;
+
     for (final field in widget.fields) {
-      if (field.type != ModuleFieldType.file) {
-        controllers[field.key] = TextEditingController(text: item?[field.key]?.toString() ?? '');
+      if (field.type == ModuleFieldType.file) continue;
+      final raw = item?[field.key];
+      var initial = raw?.toString() ?? '';
+      if (field.type == ModuleFieldType.date) initial = moduleDateInput(raw ?? item?['dueDateText']);
+      if (field.key == 'status') {
+        initial = moduleStatus(raw);
+        if (!editing && _statuses.isNotEmpty) {
+          initial = widget.icon == 'orcamentos' || widget.icon == 'producao' ? 'Aguardando' : _statuses.first;
+        }
       }
+      if (field.key == 'origin' && !editing) initial = 'Manual';
+      original[field.key] = initial;
+      controllers[field.key] = TextEditingController(text: initial);
     }
     final formKey = GlobalKey<FormState>();
     bool saving = false;
+    String? formError;
 
     await showDialog<void>(
       context: context,
@@ -793,30 +893,98 @@ class _ModulePageState extends State<ModulePage> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setLocalState) {
           Future<void> chooseFile(ModuleField field) async {
-            final result = await FilePicker.platform.pickFiles(allowMultiple: false, withData: true);
+            FilePickerResult? result;
+            try { result = await FilePicker.platform.pickFiles(allowMultiple: false, withData: true); } catch (e) {
+              if (dialogContext.mounted) setLocalState(() => formError = 'Não foi possível selecionar o arquivo: $e');
+              return;
+            }
+            if (!dialogContext.mounted) return;
             if (result == null || result.files.isEmpty) return;
             final file = result.files.first;
             if (file.bytes == null) {
-              _snack('Não foi possível ler o arquivo selecionado.');
+              setLocalState(() => formError = 'Não foi possível ler o arquivo selecionado.');
               return;
             }
             if (file.size > 12 * 1024 * 1024) {
-              _snack('Arquivo muito grande. Limite: 12 MB.');
+              setLocalState(() => formError = 'Arquivo muito grande. Limite: 12 MB.');
               return;
             }
-            setLocalState(() => files[field.key] = file);
+            setLocalState(() { files[field.key] = file; formError = null; });
+          }
+
+          String? validateField(ModuleField field, String? raw) {
+            final value = raw?.trim() ?? '';
+            if (editing && value == original[field.key]) return null;
+            if (field.required && value.isEmpty) return 'Campo obrigatório.';
+            if (value.isEmpty) return null;
+            if (field.type == ModuleFieldType.phone && !validBrazilianPhone(value)) return 'Informe um telefone válido com DDD.';
+            if (field.type == ModuleFieldType.date && moduleDate(value) == null) return 'Data inválida. Use dd/mm/aaaa.';
+            if (field.type == ModuleFieldType.money && moduleMoneyPayload(value) == null) return 'Informe um valor válido.';
+            return null;
+          }
+
+          Widget referenceField(ModuleField field) {
+            final chosen = controllers[field.key]!.text;
+            final client = controllers['clientId']?.text ?? '';
+            final choices = <String, String>{};
+            for (final record in options[field.key] ?? <Map<String,dynamic>>[]) {
+              final id = _idOf(record);
+              if (id.isEmpty) continue;
+              if (field.key == 'clientId') {
+                if (record['active'] == false && id != chosen) continue;
+                choices[id] = [record['name'] ?? 'Cliente', record['phone'] ?? ''].where((v) => v.toString().isNotEmpty).join(' • ');
+              } else {
+                if (client.isEmpty || record['clientId']?.toString() != client) continue;
+                choices[id] = [record['description'] ?? record['serviceType'] ?? 'Registro', moduleDateLabel(record['dueDate']), moduleStatus(record['status'])].where((v) => v.toString().isNotEmpty).join(' • ');
+              }
+            }
+            if (chosen.isNotEmpty && !choices.containsKey(chosen)) {
+              choices[chosen] = field.key == 'clientId' ? '${item?['clientName'] ?? 'Cliente vinculado'}' : 'Vínculo existente';
+            }
+            return DropdownButtonFormField<String>(
+              key: ValueKey('${field.key}:${field.key == 'clientId' ? '' : client}'),
+              initialValue: chosen,
+              isExpanded: true,
+              decoration: InputDecoration(labelText: field.label),
+              items: [
+                DropdownMenuItem(value: '', child: Text(field.required ? 'Selecione' : 'Sem vínculo')),
+                for (final entry in choices.entries)
+                  DropdownMenuItem(value: entry.key, child: Text(entry.value, overflow: TextOverflow.ellipsis)),
+              ],
+              validator: (v) => validateField(field, v),
+              onChanged: saving ? null : (value) => setLocalState(() {
+                controllers[field.key]!.text = value ?? '';
+                if (field.key == 'clientId' && chosen != value) {
+                  controllers['serviceId']?.clear();
+                  controllers['quoteId']?.clear();
+                }
+              }),
+            );
+          }
+
+          Future<void> pickDate(ModuleField field) async {
+            final initial = moduleDate(controllers[field.key]!.text);
+            final selection = await showDatePicker(
+              context: dialogContext,
+              firstDate: DateTime(1900),
+              lastDate: DateTime(2100, 12, 31),
+              initialDate: initial != null && initial.year >= 1900 && initial.year <= 2100 ? initial : DateTime.now(),
+            );
+            if (selection != null && dialogContext.mounted) {
+              setLocalState(() => controllers[field.key]!.text = moduleDateInput(selection));
+            }
           }
 
           Future<void> save() async {
             if (!(formKey.currentState?.validate() ?? false)) return;
             for (final field in widget.fields.where((field) => field.type == ModuleFieldType.file && field.required)) {
               if (!editing && files[field.key] == null) {
-                _snack('Selecione ${field.label}.');
+                setLocalState(() => formError = 'Selecione ${field.label}.');
                 return;
               }
             }
 
-            setLocalState(() => saving = true);
+            setLocalState(() { saving = true; formError = null; });
             try {
               final payload = <String, dynamic>{if (editing) 'id': _idOf(item)};
               for (final field in widget.fields) {
@@ -826,7 +994,9 @@ class _ModulePageState extends State<ModulePage> {
                     payload[field.key] = {'name': file.name, 'base64': base64Encode(file.bytes!)};
                   }
                 } else {
-                  payload[field.key] = controllers[field.key]!.text.trim();
+                  final value = controllers[field.key]!.text.trim();
+                  if (editing && value == original[field.key]) continue;
+                  payload[field.key] = field.type == ModuleFieldType.date ? moduleDatePayload(value) : field.type == ModuleFieldType.money && value.isNotEmpty ? moduleMoneyPayload(value) : value;
                 }
               }
 
@@ -835,7 +1005,7 @@ class _ModulePageState extends State<ModulePage> {
               _snack(editing ? 'Registro atualizado.' : 'Registro criado.');
               await _load();
             } catch (e) {
-              _snack('Erro: $e');
+              if (dialogContext.mounted) setLocalState(() => formError = '$e');
             } finally {
               if (dialogContext.mounted) setLocalState(() => saving = false);
             }
@@ -891,22 +1061,38 @@ class _ModulePageState extends State<ModulePage> {
                                 label: Text(files[field.key]?.name ?? field.label),
                               ),
                             )
+                          else if (references.containsKey(field.key))
+                            referenceField(field)
+                          else if (field.key == 'status' && _statuses.isNotEmpty)
+                            DropdownButtonFormField<String>(
+                              initialValue: controllers[field.key]!.text,
+                              isExpanded: true,
+                              decoration: InputDecoration(labelText: field.label),
+                              items: [
+                                for (final status in {..._statuses, controllers[field.key]!.text})
+                                  DropdownMenuItem(value: status, child: Text(status.isEmpty ? 'Selecione' : status)),
+                              ],
+                              validator: (value) => validateField(field, value),
+                              onChanged: saving ? null : (value) => controllers[field.key]!.text = value ?? '',
+                            )
                           else
                             TextFormField(
                               controller: controllers[field.key],
+                              enabled: !saving,
+                              autovalidateMode: AutovalidateMode.onUserInteraction,
                               minLines: field.type == ModuleFieldType.multiline ? 3 : 1,
                               maxLines: field.type == ModuleFieldType.multiline ? 6 : 1,
                               keyboardType: _keyboardType(field.type),
-                              validator: field.required
-                                  ? (value) => value == null || value.trim().isEmpty ? 'Campo obrigatório.' : null
-                                  : null,
+                              validator: (value) => validateField(field, value),
                               decoration: InputDecoration(
                                 labelText: field.label,
-                                suffixIcon: field.type == ModuleFieldType.date ? const Icon(Icons.event_outlined) : null,
+                                hintText: field.type == ModuleFieldType.date ? 'dd/mm/aaaa' : null,
+                                suffixIcon: field.type == ModuleFieldType.date ? IconButton(tooltip: 'Selecionar data', onPressed: saving ? null : () => pickDate(field), icon: const Icon(Icons.event_outlined)) : null,
                               ),
                             ),
                           const SizedBox(height: 12),
                         ],
+                        if (formError != null) Text(formError!, style: const TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600)),
                       ],
                     ),
                   ),

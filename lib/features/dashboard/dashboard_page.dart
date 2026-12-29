@@ -3,6 +3,7 @@ import 'package:get_it/get_it.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/services/api_client.dart';
+import '../shared/module_format.dart';
 import '../../core/theme/app_theme.dart';
 
 class DashboardPage extends StatefulWidget {
@@ -163,7 +164,7 @@ class _DashboardPageState extends State<DashboardPage> {
               return _DeliveryRow(
                 client: '${item['clientName'] ?? 'Cliente'}',
                 description: '${item['description'] ?? 'Serviço'}',
-                date: '${item['dueDate'] ?? '-'}',
+                date: moduleDateLabel(item['dueDate']),
               );
             }),
             if (i < rows.length - 1) const Divider(height: 24),
