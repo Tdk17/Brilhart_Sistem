@@ -4,11 +4,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import '../../core/services/api_client.dart';
 import '../../core/services/external_links.dart';
 import '../../core/theme/app_theme.dart';
+import 'record_presentation.dart';
 
 enum ModuleFieldType { text, multiline, phone, number, money, date, file }
 
@@ -231,8 +231,8 @@ class _ModulePageState extends State<ModulePage> {
                   ],
                 )), onTap: () => _showDetails(item)),
                 DataCell(_softBadge(Icons.circle, status, _statusColor(status))),
-                DataCell(Text(item['value'] is num ? NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$').format(item['value']) : '—')),
-                DataCell(Text('${item['dueDate'] ?? item['date'] ?? '—'}')),
+                DataCell(Text(recordMoneyLabel(item['value']))),
+                DataCell(Text(recordDateLabel(item['dueDate'] ?? item['date'] ?? item['dueDateText']))),
                 DataCell(TextButton.icon(onPressed: () => _showDetails(item), icon: const Icon(Icons.arrow_forward, size: 16), label: const Text('Abrir'))),
               ]);
             }).toList(),
@@ -492,7 +492,7 @@ class _ModulePageState extends State<ModulePage> {
     final origin = item['origin']?.toString();
     final subtitle = item['phone'] ?? item['description'] ?? item['cityAddress'] ?? item['value'] ?? '';
     final value = item['value'];
-    final dueDate = item['dueDate'] ?? item['date'];
+    final dueDate = item['dueDate'] ?? item['date'] ?? item['dueDateText'];
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -532,9 +532,9 @@ class _ModulePageState extends State<ModulePage> {
                       if (status != null && status.isNotEmpty)
                         _softBadge(Icons.circle, status, _statusColor(status)),
                       if (value != null && '$value'.isNotEmpty)
-                        _softBadge(Icons.payments_outlined, 'R\$ $value', AppColors.primarySoft),
+                        _softBadge(Icons.payments_outlined, recordMoneyLabel(value), AppColors.primarySoft),
                       if (dueDate != null && '$dueDate'.isNotEmpty)
-                        _softBadge(Icons.event_outlined, '$dueDate', AppColors.textSecondary),
+                        _softBadge(Icons.event_outlined, recordDateLabel(dueDate), AppColors.textSecondary),
                     ],
                   ),
                 ],
@@ -593,6 +593,8 @@ class _ModulePageState extends State<ModulePage> {
   }
 
   Future<void> _showDetails(Map<String, dynamic> item) async {
+    final business = recordBusinessFields(item);
+    final activity = recordActivityFields(item);
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -629,22 +631,33 @@ class _ModulePageState extends State<ModulePage> {
                   child: Wrap(
                     spacing: 20,
                     runSpacing: 16,
-                    children: item.entries
-                        .where((entry) => !entry.key.startsWith('_') && !entry.key.toLowerCase().contains('base64'))
-                        .map((entry) => SizedBox(
-                              width: 210,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(_fieldLabel(entry.key), style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w700)),
-                                  const SizedBox(height: 4),
-                                  SelectableText('${entry.value}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                                ],
-                              ),
-                            ))
-                        .toList(),
+                    children: [
+                      for (final entry in business.entries)
+                        SizedBox(
+                          width: 210,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(entry.key, style: const TextStyle(fontSize: 11, color: AppColors.textMuted, fontWeight: FontWeight.w700)),
+                              const SizedBox(height: 4),
+                              SelectableText(entry.value, style: const TextStyle(fontWeight: FontWeight.w600)),
+                            ],
+                          ),
+                        ),
+                    ],
                   ),
                 ),
+                if (activity.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 16,
+                    runSpacing: 7,
+                    children: [
+                      for (final entry in activity.entries)
+                        Text('${entry.key}: ${entry.value}', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                    ],
+                  ),
+                ],
                 if (widget.actions.isNotEmpty) ...[
                   const SizedBox(height: 18),
                   const Text('Ações rápidas', style: TextStyle(fontWeight: FontWeight.w800)),
@@ -689,35 +702,6 @@ class _ModulePageState extends State<ModulePage> {
         ],
       ),
     );
-  }
-
-  String _fieldLabel(String key) {
-    const labels = {
-      'objectId': 'ID',
-      'clientId': 'Cliente',
-      'clientName': 'Cliente',
-      'clientPhone': 'Telefone',
-      'name': 'Nome',
-      'phone': 'Telefone / WhatsApp',
-      'cityAddress': 'Endereço / cidade',
-      'serviceType': 'Tipo de serviço',
-      'description': 'Descrição',
-      'value': 'Valor',
-      'paymentMethod': 'Forma de pagamento',
-      'dueDate': 'Prazo / data',
-      'measurements': 'Metragem',
-      'additionalMeasurements': 'Metragem adicional',
-      'baseColor': 'Cor base',
-      'status': 'Status',
-      'origin': 'Origem',
-      'number': 'Número',
-      'type': 'Tipo',
-      'date': 'Data',
-      'note': 'Observação',
-      'createdAt': 'Criado em',
-      'updatedAt': 'Atualizado em',
-    };
-    return labels[key] ?? key;
   }
 
   Future<void> _runAction(ModuleAction action, Map<String, dynamic> item) async {
@@ -781,7 +765,8 @@ class _ModulePageState extends State<ModulePage> {
     final files = <String, PlatformFile>{};
     for (final field in widget.fields) {
       if (field.type != ModuleFieldType.file) {
-        controllers[field.key] = TextEditingController(text: item?[field.key]?.toString() ?? '');
+        final raw = item?[field.key] ?? (field.key == 'dueDate' ? (item?['dueDateText']) : null);
+        controllers[field.key] = TextEditingController(text: field.type == ModuleFieldType.date ? recordDateLabel(raw, fallback: '') : raw?.toString() ?? '');
       }
     }
     final formKey = GlobalKey<FormState>();
@@ -826,7 +811,8 @@ class _ModulePageState extends State<ModulePage> {
                     payload[field.key] = {'name': file.name, 'base64': base64Encode(file.bytes!)};
                   }
                 } else {
-                  payload[field.key] = controllers[field.key]!.text.trim();
+                  final text = controllers[field.key]!.text.trim();
+                  payload[field.key] = field.type == ModuleFieldType.date ? recordDatePayload(text) : text;
                 }
               }
 
@@ -897,12 +883,24 @@ class _ModulePageState extends State<ModulePage> {
                               minLines: field.type == ModuleFieldType.multiline ? 3 : 1,
                               maxLines: field.type == ModuleFieldType.multiline ? 6 : 1,
                               keyboardType: _keyboardType(field.type),
-                              validator: field.required
-                                  ? (value) => value == null || value.trim().isEmpty ? 'Campo obrigatório.' : null
-                                  : null,
+                              validator: (value) {
+                                final text = value?.trim() ?? '';
+                                if (field.required && text.isEmpty) return 'Campo obrigatório.';
+                                if (field.type == ModuleFieldType.date && text.isNotEmpty && recordDate(text) == null) return 'Data inválida. Use dd/mm/aaaa.';
+                                return null;
+                              },
                               decoration: InputDecoration(
                                 labelText: field.label,
-                                suffixIcon: field.type == ModuleFieldType.date ? const Icon(Icons.event_outlined) : null,
+                                hintText: field.type == ModuleFieldType.date ? 'dd/mm/aaaa' : null,
+                                suffixIcon: field.type == ModuleFieldType.date ? IconButton(
+                                  tooltip: 'Selecionar data',
+                                  onPressed: saving ? null : () async {
+                                    final date = recordDate(controllers[field.key]!.text);
+                                    final selected = await showDatePicker(context: dialogContext, firstDate: DateTime(1900), lastDate: DateTime(2100, 12, 31), initialDate: date != null && date.year >= 1900 && date.year <= 2100 ? date : DateTime.now());
+                                    if (selected != null && dialogContext.mounted) controllers[field.key]!.text = recordDateLabel(selected);
+                                  },
+                                  icon: const Icon(Icons.event_outlined),
+                                ) : null,
                               ),
                             ),
                           const SizedBox(height: 12),
