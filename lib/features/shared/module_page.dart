@@ -9,6 +9,7 @@ import '../../core/services/api_client.dart';
 import '../../core/services/external_links.dart';
 import '../../core/theme/app_theme.dart';
 import 'record_presentation.dart';
+import 'quote_pdf.dart';
 
 enum ModuleFieldType { text, multiline, phone, number, money, date, file }
 
@@ -738,6 +739,13 @@ class _ModulePageState extends State<ModulePage> {
     }
 
     try {
+      if (action.function == 'v1-quotes-pdf') {
+        final api = GetIt.I<ApiClient>();
+        final quote = await api.cloud('v1-quotes-detail', {'id': _idOf(item)});
+        final settings = await api.cloud('v1-company-settings-get');
+        await printQuote(quote, settings);
+        return;
+      }
       final result = await GetIt.I<ApiClient>().cloud(action.function!, {
         'id': _idOf(item),
         ...action.payload,
