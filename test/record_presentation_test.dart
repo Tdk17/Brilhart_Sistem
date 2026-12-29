@@ -69,7 +69,7 @@ void main() {
       listFunction: 'v1-quotes-list',
       icon: 'orcamentos',
       allowCreate: false,
-    )))));
+    ))));
     await tester.pumpAndSettle();
     expect(find.text('15/01/2027'), findsOneWidget);
     await tester.tap(find.text('Abrir'));
