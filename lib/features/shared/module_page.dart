@@ -761,6 +761,29 @@ class _ModulePageState extends State<ModulePage> {
 
   Future<void> _showForm({Map<String, dynamic>? item}) async {
     final editing = item != null;
+    final clientChoices = <String, String>{};
+    if (widget.fields.any((field) => field.key == 'clientId')) {
+      try {
+        final result = await GetIt.I<ApiClient>().cloud('v1-clients-list');
+        final records = result['items'];
+        if (records is List) {
+          for (final raw in records.whereType<Map>()) {
+            final record = Map<String, dynamic>.from(raw);
+            final id = _idOf(record);
+            final name = '${record['name'] ?? ''}'.trim();
+            if (id.isNotEmpty && name.isNotEmpty && record['active'] != false) {
+              clientChoices[id] = [name, '${record['phone'] ?? ''}'].where((v) => v.isNotEmpty).join(' • ');
+            }
+          }
+        }
+      } catch (e) {
+        if (mounted) _snack('Não foi possível carregar os clientes: $e');
+        return;
+      }
+      if (!mounted) return;
+      final existing = item?['clientId']?.toString() ?? '';
+      if (existing.isNotEmpty) clientChoices.putIfAbsent(existing, () => '${item?['clientName'] ?? 'Cliente vinculado'}');
+    }
     final controllers = <String, TextEditingController>{};
     final files = <String, PlatformFile>{};
     for (final field in widget.fields) {
@@ -876,6 +899,15 @@ class _ModulePageState extends State<ModulePage> {
                                 icon: const Icon(Icons.attach_file),
                                 label: Text(files[field.key]?.name ?? field.label),
                               ),
+                            )
+                          else if (field.key == 'clientId')
+                            DropdownButtonFormField<String>(
+                              initialValue: controllers[field.key]!.text.isEmpty ? null : controllers[field.key]!.text,
+                              isExpanded: true,
+                              decoration: const InputDecoration(labelText: 'Cliente', hintText: 'Selecione o cliente pelo nome'),
+                              items: [for (final entry in clientChoices.entries) DropdownMenuItem(value: entry.key, child: Text(entry.value, overflow: TextOverflow.ellipsis))],
+                              onChanged: saving ? null : (value) => controllers[field.key]!.text = value ?? '',
+                              validator: (value) => field.required && (value == null || value.isEmpty) ? 'Selecione um cliente.' : null,
                             )
                           else
                             TextFormField(
