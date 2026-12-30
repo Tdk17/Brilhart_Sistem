@@ -145,12 +145,7 @@ final appRouter = GoRouter(
               ModuleField(key: 'origin', label: 'Origem'),
             ],
             actions: [
-              ModuleAction.cloud(
-                label: 'Gerar / visualizar PDF',
-                function: 'v1-quotes-pdf',
-                icon: Icons.picture_as_pdf_outlined,
-                openReturnedUrl: true,
-              ),
+              ModuleAction.quotePdf(),
               ModuleAction.cloud(
                 label: 'Converter em serviço',
                 function: 'v1-quotes-convert-service',

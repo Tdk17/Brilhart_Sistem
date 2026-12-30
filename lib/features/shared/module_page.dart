@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/services/api_client.dart';
 import '../../core/services/external_links.dart';
 import '../../core/theme/app_theme.dart';
+import '../quotes/quote_pdf_page.dart';
 import 'record_presentation.dart';
 
 enum ModuleFieldType { text, multiline, phone, number, money, date, file }
@@ -26,9 +27,18 @@ class ModuleField {
   final bool required;
 }
 
-enum ModuleActionType { cloud, whatsapp, navigate }
+enum ModuleActionType { cloud, whatsapp, navigate, quotePdf }
 
 class ModuleAction {
+  const ModuleAction.quotePdf()
+      : label = 'Gerar / visualizar PDF',
+        icon = Icons.picture_as_pdf_outlined,
+        type = ModuleActionType.quotePdf,
+        function = null,
+        payload = const {},
+        confirmMessage = null,
+        openReturnedUrl = false;
+
   const ModuleAction.navigate({
     required this.label,
     required String route,
@@ -705,6 +715,14 @@ class _ModulePageState extends State<ModulePage> {
   }
 
   Future<void> _runAction(ModuleAction action, Map<String, dynamic> item) async {
+    if (action.type == ModuleActionType.quotePdf) {
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => QuotePdfPage(quoteId: _idOf(item)),
+        ),
+      );
+      return;
+    }
     if (action.type == ModuleActionType.navigate) {
       if (Navigator.of(context).canPop()) Navigator.of(context).pop();
       context.go(Uri(path: action.function, queryParameters: {'serviceId': _idOf(item)}).toString());
