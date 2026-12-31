@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get_it/get_it.dart';
 import 'package:intl/intl.dart';
 
@@ -85,22 +86,25 @@ class _FiscalPageState extends State<FiscalPage> {
 
   Future<void> _perform(Map<String, dynamic> invoice, String action) async {
     final id = invoice['id'].toString();
-    String? reason;
+    Map<String, String>? cancellation;
     if (action == 'cancel') {
-      reason = await showDialog<String>(context: context, builder: (_) => const _CancellationDialog());
-      if (reason == null || !mounted) return;
+      cancellation = await showDialog<Map<String, String>>(
+        context: context,
+        builder: (_) => _CancellationDialog(isSefin: invoice['provider'] == 'sefin'),
+      );
+      if (cancellation == null || !mounted) return;
     }
     setState(() => _busyId = id);
     try {
-      if (action == 'pdf' || action == 'xml') {
+      if (['pdf', 'xml', 'cancel_xml'].contains(action)) {
         final result = await _api.cloud('v1-fiscal-invoices-download', {'id': id, 'kind': action});
         await FilePicker.platform.saveFile(
           dialogTitle: 'Salvar documento fiscal', fileName: result['fileName'] as String,
-          type: FileType.custom, allowedExtensions: [action],
+          type: FileType.custom, allowedExtensions: [action == 'pdf' ? 'pdf' : 'xml'],
           bytes: base64Decode(result['base64'] as String),
         );
       } else {
-        final result = await _api.cloud('v1-fiscal-invoices-$action', {'id': id, if (reason != null) 'reason': reason});
+        final result = await _api.cloud('v1-fiscal-invoices-$action', {'id': id, if (cancellation != null) ...cancellation});
         _snack(fiscalStatusLabels[result['status']] ?? 'Situação atualizada.');
         await _load();
       }
@@ -110,7 +114,7 @@ class _FiscalPageState extends State<FiscalPage> {
 
   @override
   Widget build(BuildContext context) {
-    final ready = !_loading && _error == null && _config['ready'] == true;
+    final ready = !_loading && _busyId == null && _error == null && _config['ready'] == true;
     return ListView(
       padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 16 : 28),
       children: [
@@ -134,6 +138,10 @@ class _FiscalPageState extends State<FiscalPage> {
               ? '${fiscalMap(_config['issuer'])['legalName'] ?? 'Empresa'} • ${_config['environment'] == 'producao' ? 'Produção — emissão com validade fiscal após autorização' : 'Homologação — notas de teste, sem valor fiscal'}'
               : 'Configuração fiscal pendente: ${(_config['missing'] as List? ?? []).join(' • ')}.',
           ),
+          if (_config['provider'] == 'sefin') ...[
+            const SizedBox(height: 10),
+            const Text('Integração direta • SEFIN Nacional • Leiaute 1.02', style: TextStyle(color: AppColors.textMuted)),
+          ],
           const SizedBox(height: 20),
           Wrap(spacing: 12, runSpacing: 12, children: [
             _Metric(label: 'Registros nesta página', value: '${_invoices.length}', icon: Icons.receipt_long_outlined),
@@ -173,6 +181,8 @@ class _FiscalPageState extends State<FiscalPage> {
     final summary = fiscalMap(invoice['summary']);
     final status = '${invoice['status']}';
     final busy = _busyId != null;
+    final isSefin = invoice['provider'] == 'sefin';
+    final accessKey = invoice['accessKey']?.toString() ?? '';
     final color = status == 'authorized' ? AppColors.success : ['rejected', 'denied'].contains(status) ? AppColors.danger : AppColors.primary;
     return Padding(padding: const EdgeInsets.only(bottom: 12), child: Card(child: Padding(
       padding: const EdgeInsets.all(20),
@@ -189,20 +199,45 @@ class _FiscalPageState extends State<FiscalPage> {
         Text('${summary['description'] ?? ''}', style: const TextStyle(color: AppColors.textMuted)),
         if ('${invoice['message'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text('${invoice['message']}', style: const TextStyle(color: AppColors.warning))),
         if (status == 'cancelled') const Padding(padding: EdgeInsets.only(top: 8), child: Text('Nota cancelada. Documentos disponíveis apenas para consulta do histórico.')),
+        if (isSefin && accessKey.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          const Text('Chave de acesso da NFS-e', style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
+          Row(
+            children: [
+              Expanded(child: SelectableText(accessKey)),
+              IconButton(
+                tooltip: 'Copiar chave de acesso',
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: accessKey));
+                  _snack('Chave de acesso copiada.');
+                },
+                icon: const Icon(Icons.copy, size: 18),
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: 14),
         Wrap(spacing: 10, runSpacing: 8, children: [
           OutlinedButton.icon(onPressed: busy ? null : () => _perform(invoice, 'refresh'), icon: const Icon(Icons.sync, size: 18), label: const Text('Consultar situação')),
           if (['authorized', 'cancelled'].contains(status)) ...[
-            TextButton.icon(onPressed: busy || invoice['canDownloadPdf'] != true ? null : () => _perform(invoice, 'pdf'), icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('PDF')),
+            if (!isSefin || invoice['canDownloadPdf'] == true)
+              TextButton.icon(onPressed: busy || invoice['canDownloadPdf'] != true ? null : () => _perform(invoice, 'pdf'), icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('PDF')),
             TextButton.icon(onPressed: busy || invoice['canDownloadXml'] != true ? null : () => _perform(invoice, 'xml'), icon: const Icon(Icons.code), label: const Text('XML')),
+            if (invoice['canDownloadCancellationXml'] == true)
+              TextButton.icon(onPressed: busy ? null : () => _perform(invoice, 'cancel_xml'), icon: const Icon(Icons.file_download_outlined), label: const Text('XML do cancelamento')),
             if ('${invoice['consultationUrl'] ?? ''}'.isNotEmpty)
               TextButton.icon(onPressed: busy ? null : () async {
                 if (!await ExternalLinks.openUrl('${invoice['consultationUrl']}')) _snack('Não foi possível abrir o portal.');
               }, icon: const Icon(Icons.open_in_new), label: const Text('Consultar no portal')),
           ],
-          if (['rejected', 'not_sent'].contains(status)) TextButton(onPressed: busy || _config['ready'] != true ? null : () => _newInvoice(previous: invoice), child: const Text('Revisar e reenviar')),
-          if (status == 'authorized') TextButton(onPressed: busy ? null : () => _perform(invoice, 'cancel'), child: const Text('Solicitar cancelamento')),
+          if (['rejected', 'not_sent'].contains(status)) TextButton(onPressed: busy || _config['ready'] != true || (_config['provider'] == 'sefin' && !isSefin) ? null : () => _newInvoice(previous: invoice), child: const Text('Revisar e reenviar')),
+          if (status == 'authorized') TextButton(onPressed: busy || invoice['eventsUnconfirmed'] == true || (isSefin && invoice['environment'] == 'producao' && (_config['ready'] != true || _config['environment'] != 'producao')) ? null : () => _perform(invoice, 'cancel'), child: const Text('Solicitar cancelamento')),
         ]),
+        if (isSefin && ['authorized', 'cancelled'].contains(status))
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text('O XML é o documento fiscal autorizado. A geração do DANFSe em PDF não está disponível nesta integração.', style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
+          ),
         if (_busyId == invoice['id']) const LinearProgressIndicator(),
       ]),
     )));
@@ -359,25 +394,45 @@ class _IssueDialogState extends State<_IssueDialog> {
 }
 
 class _CancellationDialog extends StatefulWidget {
-  const _CancellationDialog();
+  const _CancellationDialog({required this.isSefin});
+  final bool isSefin;
   @override
   State<_CancellationDialog> createState() => _CancellationDialogState();
 }
 class _CancellationDialogState extends State<_CancellationDialog> {
   final _reason = TextEditingController();
   final _form = GlobalKey<FormState>();
+  String? _reasonCode;
   @override
   void dispose() { _reason.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('Solicitar cancelamento da NFS-e'),
-    content: SizedBox(width: 480, child: Form(key: _form, child: Column(mainAxisSize: MainAxisSize.min, children: [
+    content: SizedBox(width: 480, child: SingleChildScrollView(child: Form(key: _form, child: Column(mainAxisSize: MainAxisSize.min, children: [
       const Text('O cancelamento depende das regras do órgão emissor e, quando autorizado, é definitivo.'),
       const SizedBox(height: 16),
+      if (widget.isSefin) ...[
+        DropdownButtonFormField<String>(
+          initialValue: _reasonCode,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Motivo fiscal'),
+          items: const [
+            DropdownMenuItem(value: '1', child: Text('Erro na emissão')),
+            DropdownMenuItem(value: '2', child: Text('Serviço não prestado')),
+            DropdownMenuItem(value: '9', child: Text('Outros')),
+          ],
+          onChanged: (value) => setState(() => _reasonCode = value),
+          validator: (value) => value == null ? 'Selecione o motivo fiscal.' : null,
+        ),
+        const SizedBox(height: 12),
+      ],
       TextFormField(controller: _reason, maxLength: 255, maxLines: 3, decoration: const InputDecoration(labelText: 'Justificativa'), validator: (v) => (v?.trim().length ?? 0) < 15 ? 'Informe pelo menos 15 caracteres.' : null),
-    ]))),
+    ])))),
     actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Voltar')),
-      FilledButton(onPressed: () { if (_form.currentState!.validate()) Navigator.pop(context, _reason.text.trim()); }, child: const Text('Confirmar solicitação'))],
+      FilledButton(onPressed: () { if (_form.currentState!.validate()) Navigator.pop(context, <String, String>{
+        'reason': _reason.text.trim(),
+        if (_reasonCode != null) 'reasonCode': _reasonCode!,
+      }); }, child: const Text('Confirmar solicitação'))],
   );
 }
 
