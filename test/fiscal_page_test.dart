@@ -15,15 +15,24 @@ import 'package:brilhart_sistem/features/shell/app_shell.dart';
 
 class _TestApi extends ApiClient {
   final calls = <String>[];
+  final payloads = <Map<String, dynamic>>[];
+  bool configured = false;
+  List<Map<String, dynamic>> invoices = [];
   @override
   Future<Map<String, dynamic>> cloud(String function, [Map<String, dynamic> payload = const {}]) async {
     calls.add(function);
+    payloads.add(payload);
     if (function == 'v1-company-settings-get') return {};
     if (function == 'v1-fiscal-config-get') return {
-      'ready': false, 'environment': 'homologacao', 'profiles': [],
+      'ready': configured, 'environment': 'homologacao', 'profiles': [], 'provider': 'sefin',
+      'issuer': {'legalName': 'Empresa fictícia'},
       'missing': ['Dados fiscais da empresa', 'Credencial do emissor'],
     };
-    if (function == 'v1-fiscal-invoices-list') return {'items': [], 'hasMore': false};
+    if (function == 'v1-fiscal-invoices-list') return {'items': invoices, 'hasMore': false};
+    if (function == 'v1-fiscal-invoices-cancel') {
+      invoices = [{...invoices.first, 'status': 'cancelled', 'canDownloadCancellationXml': true}];
+      return {'status': 'cancelled'};
+    }
     throw StateError('Unexpected fiscal operation: $function');
   }
 }
@@ -69,4 +78,49 @@ void main() {
       }
     });
   }
+
+  testWidgets('SEFIN invoice shows access key, does not claim PDF, requires reason code', (tester) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    api.configured = true;
+    const accessKey = '42182022211222333000181000000000000126010000000001';
+    api.invoices = [{
+      'id': 'nota-qa',
+      'provider': 'sefin',
+      'environment': 'homologacao',
+      'status': 'authorized',
+      'number': '42',
+      'accessKey': accessKey,
+      'canDownloadXml': true,
+      'canDownloadPdf': false,
+      'summary': {'recipient': {'name': 'Cliente de teste'}, 'value': 123.45, 'description': 'Teste'},
+    }];
+    await tester.pumpWidget(MaterialApp(theme: AppTheme.dark, home: const Scaffold(body: FiscalPage())));
+    await tester.pumpAndSettle();
+    expect(find.text('Chave de acesso da NFS-e'), findsOneWidget);
+    expect(tester.widget<SelectableText>(find.byType(SelectableText)).data, accessKey);
+    expect(find.text('PDF'), findsNothing);
+    expect(find.text('XML'), findsOneWidget);
+    await tester.tap(find.text('Solicitar cancelamento'));
+    await tester.pumpAndSettle();
+    expect(find.text('Motivo fiscal'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).last, 'Justificativa de teste sintética');
+    await tester.tap(find.text('Confirmar solicitação'));
+    await tester.pumpAndSettle();
+    expect(find.text('Selecione o motivo fiscal.'), findsOneWidget);
+    expect(api.calls.where((c) => c == 'v1-fiscal-invoices-cancel'), isEmpty);
+    await tester.tap(find.byType(DropdownButtonFormField<String>).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Serviço não prestado').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirmar solicitação'));
+    await tester.pumpAndSettle();
+    final index = api.calls.indexOf('v1-fiscal-invoices-cancel');
+    expect(index, greaterThanOrEqualTo(0));
+    expect(api.payloads[index]['reasonCode'], '2');
+    expect(api.payloads[index]['reason'], 'Justificativa de teste sintética');
+    expect(find.text('XML do cancelamento'), findsOneWidget);
+  });
 }
